@@ -35,7 +35,7 @@ export function buildPixPayload(amount: number): string {
   const cents = Math.round(amount * 100);
   if (cents <= 0) return "";
   const amountText = (cents / 100).toFixed(2);
-  const body = PIX_PAYLOAD.trim().slice(0, -4);
+  const body = PIX_PAYLOAD.trim().slice(0, -8); // remove o CRC completo (6304 + 4 dígitos) antes de percorrer os campos EMV
   const fields: string[] = [];
   let offset = 0;
   let insertedAmount = false;
