@@ -3,7 +3,8 @@ import QRCode from "qrcode";
 import { AlertTriangle, ArrowLeft, Check, Copy, Minus, Plus, ShoppingBag, Trash2, X, MessageCircle, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { brl, canCheckout, cartTotal, itemCount, markCustomerPaid, ORDER_KEY, receiptMessage, unitPrice, type Order } from "@/lib/cart";
-import { isValidPixPayload, PIX_PAYLOAD, PIX_RECEIVER_NAME } from "@/lib/pix";
+import { buildPixPayload, isValidPixPayload, PIX_RECEIVER_NAME } from "@/lib/pix";
+import { supabase } from "@/lib/supabase";
 import { whatsappUrl } from "@/lib/edm";
 import type { CartApi } from "./useCart";
 
@@ -33,18 +34,41 @@ export function CartCheckout({ cart, open, onClose }: { cart: CartApi; open: boo
 
   if (!open) return null;
 
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
     const name = String(d.get("name") ?? "").trim();
     const phone = String(d.get("phone") ?? "").trim();
     const notes = String(d.get("notes") ?? "").trim();
     if (name.length < 2) return setError("Informe seu nome.");
-    if (phone.replace(/\D/g, "").length < 10) return setError("Informe um WhatsApp válido com DDD.");
+    if (phone.replace(/\\D/g, "").length < 10) return setError("Informe um WhatsApp válido com DDD.");
     const t = cartTotal(cart.lines);
     if (t === null || !cart.lines.length) return setError("Há itens sem preço configurado. Não é possível finalizar.");
+    if (!isValidPixPayload(buildPixPayload(t))) return setError("O código Pix não passou na validação. Nenhum pagamento foi iniciado.");
     setError("");
-    setOrder({ id: `EDM-${Date.now().toString(36).toUpperCase()}`, buyer: { name, phone, notes }, lines: cart.lines, total: t, status: "Aguardando pagamento", createdAt: new Date().toISOString() });
+    const items = cart.lines.map((line) => ({
+      product_id: line.product.id,
+      name: line.product.name,
+      quantity: line.quantity,
+      price: unitPrice(line.product),
+    }));
+    const { data, error: orderError } = await supabase
+      .from("website_orders")
+      .insert({
+        customer_name: name,
+        whatsapp: phone,
+        items,
+        total: t,
+        notes: [notes, "Pedido para retirada na loja. Pagamento Pix aguardando conferência."].filter(Boolean).join(" | "),
+        status: "new",
+      })
+      .select("id")
+      .single();
+    if (orderError || !data?.id) {
+      setError("Não foi possível registrar seu pedido com segurança. Tente novamente ou fale com a EDM pelo WhatsApp.");
+      return;
+    }
+    setOrder({ id: data.id, buyer: { name, phone, notes }, lines: cart.lines, total: t, status: "Aguardando pagamento", createdAt: new Date().toISOString() });
     cart.clear();
     setStep("pix");
   }
@@ -56,7 +80,13 @@ export function CartCheckout({ cart, open, onClose }: { cart: CartApi; open: boo
     onClose();
   }
 
-  if (step === "pix" && order) return <PixScreen order={order} onPaid={() => setOrder(markCustomerPaid(order))} onClose={onClose} onFinish={finishOrder} />;
+  if (step === "pix" && order) return <PixScreen order={order} onPaid={async () => {
+    const next = markCustomerPaid(order);
+    setOrder(next);
+    const updatedNotes = [order.buyer.notes, "Cliente informou pagamento Pix; aguardando conferência da equipe."].filter(Boolean).join(" | ");
+    const { error: updateError } = await supabase.from("website_orders").update({ notes: updatedNotes }).eq("id", order.id);
+    if (updateError) setError("Avise a equipe pelo WhatsApp para conferir seu comprovante.");
+  }} onClose={onClose} onFinish={finishOrder} />
 
   return (
     <div className="fixed inset-0 z-[90] flex justify-end bg-background/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={step === "cart" ? "Carrinho" : "Finalizar compra"} onClick={onClose}>
@@ -124,13 +154,14 @@ export function CartCheckout({ cart, open, onClose }: { cart: CartApi; open: boo
   );
 }
 
-function PixScreen({ order, onPaid, onClose, onFinish }: { order: Order; onPaid: () => void; onClose: () => void; onFinish: () => void }) {
-  const valid = isValidPixPayload(PIX_PAYLOAD);
+function PixScreen({ order, onPaid, onClose, onFinish }: { order: Order; onPaid: () => void | Promise<void>; onClose: () => void; onFinish: () => void }) {
+  const payload = buildPixPayload(order.total);
+  const valid = isValidPixPayload(payload);
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
-  useEffect(() => { if (valid) void QRCode.toDataURL(PIX_PAYLOAD, { width: 260, margin: 1 }).then(setQr); }, [valid]);
+  useEffect(() => { if (valid) void QRCode.toDataURL(payload, { width: 260, margin: 1 }).then(setQr); }, [valid]);
   async function copy() {
-    try { await navigator.clipboard.writeText(PIX_PAYLOAD); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { setCopied(false); }
+    try { await navigator.clipboard.writeText(payload); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { setCopied(false); }
   }
   const waiting = order.status === "Aguardando confirmação manual";
   return (
@@ -142,15 +173,15 @@ function PixScreen({ order, onPaid, onClose, onFinish }: { order: Order; onPaid:
         </div>
         <div className="text-center">
           <h2 className="text-2xl font-bold">{PIX_RECEIVER_NAME}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Pedido {order.id}</p>
+          <p className="mt-1 text-sm text-muted-foreground">Pedido #{order.id.slice(0, 8).toUpperCase()}</p>
           <p className="mt-4 text-4xl font-extrabold">{brl(order.total)}</p>
         </div>
         {valid ? (
           <>
             {qr && <img src={qr} alt="QR Code PIX da EDM Piscinas" className="mx-auto rounded-lg bg-white p-3" width={260} height={260} />}
-            <label className="text-sm">Código PIX copia e cola<textarea readOnly value={PIX_PAYLOAD} rows={4} className="mt-1 w-full break-all rounded-md border border-border bg-card p-3 text-xs" /></label>
+            <label className="text-sm">Código PIX copia e cola<textarea readOnly value={payload} rows={4} className="mt-1 w-full break-all rounded-md border border-border bg-card p-3 text-xs" /></label>
             <Button variant="glass" onClick={copy}>{copied ? <><Check /> Código copiado</> : <><Copy /> Copiar código</>}</Button>
-            <p className="text-xs text-muted-foreground">Confira se o valor pago é {brl(order.total)}.</p>
+            <p className="text-xs text-muted-foreground">Confira o recebedor {PIX_RECEIVER_NAME} e o valor exato de {brl(order.total)} no aplicativo do seu banco antes de confirmar.</p>
           </>
         ) : (
           <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm">
@@ -163,7 +194,7 @@ function PixScreen({ order, onPaid, onClose, onFinish }: { order: Order; onPaid:
         ) : waiting ? (
           <div className="rounded-lg border border-border bg-card p-4 text-sm" role="status">
             <p className="flex items-center gap-2 font-semibold"><Clock3 className="size-4" /> Aguardando confirmação manual</p>
-            <p className="mt-2 text-muted-foreground">Envie o comprovante pelo WhatsApp da EDM (11) 96135-0125. A equipe confere o pagamento e confirma seu pedido.</p>
+            <p className="mt-2 text-muted-foreground">O clique não confirma o pagamento. Envie o comprovante pelo WhatsApp da EDM (11) 96135-0125. A equipe confere o recebimento no banco e atualiza o pedido.</p>
             <Button variant="whatsapp" className="mt-3 w-full" asChild><a href={whatsappUrl(receiptMessage(order))} target="_blank" rel="noopener noreferrer"><MessageCircle /> Enviar comprovante</a></Button>
             <button className="mt-3 w-full text-xs text-muted-foreground underline" onClick={onFinish}>Fechar pedido nesta tela</button>
           </div>
