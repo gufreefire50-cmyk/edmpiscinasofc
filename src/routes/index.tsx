@@ -31,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { business, quoteUrl, whatsappUrl, mapsUrl } from "@/lib/edm";
+import { supabase } from "@/lib/supabase";
 import hero from "@/assets/piscina-noturna.asset.json";
 import professional from "@/assets/profissional.asset.json";
 import logo from "@/assets/logo-edm-completa.asset.json";
@@ -45,9 +46,10 @@ import s5 from "@/assets/servico-5.asset.json";
 import s6 from "@/assets/servico-6.asset.json";
 import s7 from "@/assets/servico-7.asset.json";
 import s8 from "@/assets/servico-8.asset.json";
-import chlorine from "@/assets/gerador-cloro.asset.json";
-import pumps from "@/assets/bombas.asset.json";
-import heating from "@/assets/aquecimento.asset.json";
+import { CartCheckout } from "@/components/store/CartCheckout";
+import { useCart } from "@/components/store/useCart";
+import { brl, itemCount, unitPrice } from "@/lib/cart";
+import { ShoppingCart } from "lucide-react";
 import lighting from "@/assets/iluminacao.asset.json";
 import automation from "@/assets/automacao.asset.json";
 import restoration from "@/assets/restauracao.asset.json";
@@ -140,37 +142,7 @@ const services = [
     icon: Sparkles,
   },
 ];
-const categories = [
-  "Todos",
-  "Cloro",
-  "Algicidas",
-  "Produtos químicos",
-  "Tratamento de água",
-  "Bombas",
-  "Filtros",
-  "Aquecedores",
-  "Acessórios",
-];
-const equipment = [
-  {
-    name: "Gerador de cloro",
-    category: "Tratamento de água",
-    image: chlorine.url,
-    description: "Instalação de gerador de cloro e tratamento automático da água.",
-  },
-  {
-    name: "Bombas e filtros",
-    category: "Bombas",
-    image: pumps.url,
-    description: "Assistência técnica e soluções para bombas e sistemas de filtragem.",
-  },
-  {
-    name: "Aquecedores de piscina",
-    category: "Aquecedores",
-    image: heating.url,
-    description: "Instalação e manutenção de sistemas de aquecimento de piscinas.",
-  },
-];
+type StoreProduct = { id:string; name:string; description:string; category:string; price:number|null; promoPrice:number|null; stock:number; active:boolean; image:string };
 const gallery = [
   {
     url: original.url,
@@ -233,6 +205,38 @@ function Index() {
     null,
   );
   const [sent, setSent] = useState(false);
+  const cart = useCart();
+  const [cartOpen, setCartOpen] = useState(false);
+  const cartCount = itemCount(cart.lines);
+  const [storeProducts, setStoreProducts] = useState<StoreProduct[]>([]);
+  useEffect(() => {
+    let active = true;
+    async function readStoreProducts() {
+      const { data, error } = await supabase.from("products")
+        .select("id,name,description,price,promo_price,stock,active,image_url,categories(name)")
+        .eq("active", true)
+        .order("created_at", { ascending: false });
+      if (!active) return;
+      if (error) {
+        console.error("Falha ao carregar produtos da EDM:", error.message);
+        setStoreProducts([]);
+        return;
+      }
+      setStoreProducts((data || []).map((item: any) => ({
+        id: item.id,
+        name: item.name,
+        description: item.description || "",
+        category: item.categories?.name || "Geral",
+        price: item.price == null ? null : Number(item.price),
+        promoPrice: item.promo_price == null ? null : Number(item.promo_price),
+        stock: Number(item.stock),
+        active: item.active,
+        image: item.image_url || ""
+      })));
+    }
+    void readStoreProducts();
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 65);
     onScroll();
@@ -252,12 +256,8 @@ function Index() {
       observer.disconnect();
     };
   }, []);
-  const products = equipment.filter(
-    (item) =>
-      category === "Todos" ||
-      item.category === category ||
-      (category === "Filtros" && item.name === "Bombas e filtros"),
-  );
+  const products = storeProducts.filter((item) => category === "Todos" || item.category === category);
+  const productCategories = ["Todos", ...Array.from(new Set(storeProducts.map((item) => item.category))).sort()];
   function submitQuote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -299,6 +299,10 @@ function Index() {
               <ArrowUpRight />
             </a>
           </Button>
+          <Button variant="glass" size="icon" className="relative" aria-label={`Abrir carrinho, ${cartCount} itens`} onClick={() => setCartOpen(true)}>
+            <ShoppingCart />
+            {cartCount > 0 && <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">{cartCount}</span>}
+          </Button>
           <Button
             variant="glass"
             size="icon"
@@ -320,6 +324,7 @@ function Index() {
           </nav>
         )}
       </header>
+      <CartCheckout cart={cart} open={cartOpen} onClose={() => setCartOpen(false)} />
       <main>
         <section id="inicio" className="hero">
           <img
@@ -511,8 +516,9 @@ function Index() {
               title="TUDO PARA SUA PISCINA EM UM SÓ LUGAR."
               text="Produtos, equipamentos e orientação técnica para cuidar da sua piscina."
             />
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/10 bg-white/5 p-5"><div><strong className="block text-sm">Catálogo da loja</strong><span className="mt-1 block text-xs text-slate-400">Adicione produtos ao carrinho e pague por PIX. Frete não incluído.</span></div><a href="/catalogo" className="inline-flex items-center gap-2 rounded-md bg-sky-500 px-5 py-3 text-xs font-extrabold uppercase tracking-wide text-white transition hover:bg-sky-400">Acessar catálogo <span aria-hidden="true">↗</span></a><Button variant="glass" onClick={() => setCartOpen(true)}><ShoppingCart /> Carrinho ({cartCount})</Button></div>
             <div className="categories" aria-label="Categorias de produtos">
-              {categories.map((item) => (
+              {productCategories.map((item) => (
                 <Button
                   key={item}
                   variant="ghost"
@@ -527,27 +533,15 @@ function Index() {
             {products.length > 0 ? (
               <div className="products-grid">
                 {products.map((item) => (
-                  <article className="product-card" key={item.name}>
-                    <img
-                      src={item.image}
-                      alt={`Material original enviado pela EDM: ${item.name}`}
-                      loading="lazy"
-                    />
+                  <article className="product-card" key={item.id}>
+                    {item.image ? <img src={item.image} alt={item.name} loading="lazy" /> : <div className="service-image grid place-items-center bg-white/5 text-slate-400">EDM Piscinas</div>}
                     <div className="product-content">
                       <small>{item.category}</small>
                       <h3>{item.name}</h3>
                       <p>{item.description}</p>
-                      <Button variant="glass" asChild className="action">
-                        <a
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          href={whatsappUrl(
-                            `Olá! Gostaria de consultar a disponibilidade de ${item.name.toLowerCase()}.`,
-                          )}
-                        >
-                          Consultar disponibilidade
-                          <ArrowUpRight />
-                        </a>
+                      <p className="mt-3 font-semibold text-sky-300">{(() => { const u = unitPrice(item); return u === null ? <span className="text-destructive">Preço a configurar</span> : brl(u); })()} <span className="text-xs font-normal text-slate-400">· {item.stock > 0 ? `${item.stock} disponíveis` : "Indisponível"}</span></p>
+                      <Button variant="hero" className="action" disabled={item.stock <= 0} onClick={() => { cart.add(item); setCartOpen(true); }} aria-label={`Adicionar ${item.name} ao carrinho`}>
+                        <ShoppingCart /> {item.stock > 0 ? "Adicionar ao carrinho" : "Indisponível"}
                       </Button>
                     </div>
                   </article>
