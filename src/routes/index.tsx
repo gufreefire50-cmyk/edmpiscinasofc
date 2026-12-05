@@ -27,6 +27,12 @@ import {
   Expand,
   CalendarCheck,
   CircleCheck,
+  ShoppingCart,
+  Copy,
+  Trash2,
+  Plus,
+  Minus,
+  CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -140,6 +146,7 @@ const services = [
     icon: Sparkles,
   },
 ];
+const pixPayload = "00020101021126950014BR.GOV.BCB.PIX2573pix-qr.mercadopago.com/instore/ol/v2/AZX8N6gzszcaoAZqzec3jS4Zj03cLgVV9fgQ5204000053039865802BR5925MARCOS PAULO DE ALMEIDA 16009SAO PAULO62080504mpis6304305E";
 const categories = [
   "Todos",
   "Cloro",
@@ -233,6 +240,13 @@ function Index() {
     null,
   );
   const [sent, setSent] = useState(false);
+  const [cart, setCart] = useState<{ name: string; category: string; qty: number }[]>([]);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutStarted, setCheckoutStarted] = useState(false);
+  const [pixCopied, setPixCopied] = useState(false);
+  const [paymentRequested, setPaymentRequested] = useState(false);
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 65);
     onScroll();
@@ -258,6 +272,38 @@ function Index() {
       item.category === category ||
       (category === "Filtros" && item.name === "Bombas e filtros"),
   );
+  const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+  function addToCart(item: { name: string; category: string }) {
+    setCart((current) => {
+      const found = current.find((line) => line.name === item.name);
+      return found
+        ? current.map((line) => line.name === item.name ? { ...line, qty: line.qty + 1 } : line)
+        : [...current, { name: item.name, category: item.category, qty: 1 }];
+    });
+    setCheckoutStarted(false);
+    setPaymentRequested(false);
+    setCheckoutOpen(true);
+  }
+  function changeQuantity(name: string, amount: number) {
+    setCart((current) => current
+      .map((line) => line.name === name ? { ...line, qty: line.qty + amount } : line)
+      .filter((line) => line.qty > 0));
+  }
+  async function copyPixCode() {
+    try {
+      await navigator.clipboard.writeText(pixPayload);
+      setPixCopied(true);
+    } catch {
+      window.prompt("Copie o código Pix:", pixPayload);
+    }
+  }
+  function sendPaymentNotice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const order = cart.map((item) => `${item.qty}x ${item.name}`).join(", ");
+    const message = `Olá, EDM Piscinas! Fiz um pedido pelo site.\\nNome: ${buyerName}\\nWhatsApp: ${buyerPhone}\\nItens: ${order}\\nO pagamento Pix foi realizado e estou enviando o comprovante para conferência.\\nPor favor, confirmem o recebimento.`;
+    window.open(whatsappUrl(message), "_blank", "noopener,noreferrer");
+    setPaymentRequested(true);
+  }
   function submitQuote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -293,6 +339,10 @@ function Index() {
               </a>
             ))}
           </nav>
+          <Button variant="glass" className="header-cta" onClick={() => setCheckoutOpen(true)}>
+            <ShoppingCart />
+            Pedido ({cartCount})
+          </Button>
           <Button variant="hero" asChild className="header-cta">
             <a href="#contato">
               Solicitar orçamento
@@ -537,17 +587,9 @@ function Index() {
                       <small>{item.category}</small>
                       <h3>{item.name}</h3>
                       <p>{item.description}</p>
-                      <Button variant="glass" asChild className="action">
-                        <a
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          href={whatsappUrl(
-                            `Olá! Gostaria de consultar a disponibilidade de ${item.name.toLowerCase()}.`,
-                          )}
-                        >
-                          Consultar disponibilidade
-                          <ArrowUpRight />
-                        </a>
+                      <Button variant="hero" className="action" onClick={() => addToCart(item)}>
+                        <ShoppingCart />
+                        Adicionar ao pedido
                       </Button>
                     </div>
                   </article>
@@ -938,6 +980,75 @@ function Index() {
           <MessageCircle />
         </a>
       </Button>
+      <Dialog
+        open={checkoutOpen}
+        onOpenChange={(open) => {
+          setCheckoutOpen(open);
+          if (!open) setPixCopied(false);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogTitle className="text-xl">Seu pedido · EDM Piscinas</DialogTitle>
+          <DialogDescription>
+            Confira os itens e finalize seu pedido com a equipe da EDM.
+          </DialogDescription>
+          {cart.length === 0 ? (
+            <div className="space-y-4 py-4">
+              <p>Seu pedido está vazio. Adicione produtos ou equipamentos na seção Produtos.</p>
+              <Button variant="hero" onClick={() => setCheckoutOpen(false)}>Continuar comprando</Button>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="space-y-3">
+                {cart.map((item) => (
+                  <div key={item.name} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                    <div className="min-w-0">
+                      <strong className="block">{item.name}</strong>
+                      <small className="text-muted-foreground">{item.category} · preço confirmado pela loja</small>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button size="icon" variant="ghost" aria-label={`Diminuir ${item.name}`} onClick={() => changeQuantity(item.name, -1)}><Minus /></Button>
+                      <span className="min-w-5 text-center">{item.qty}</span>
+                      <Button size="icon" variant="ghost" aria-label={`Aumentar ${item.name}`} onClick={() => changeQuantity(item.name, 1)}><Plus /></Button>
+                      <Button size="icon" variant="ghost" aria-label={`Remover ${item.name}`} onClick={() => changeQuantity(item.name, -item.qty)}><Trash2 /></Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="rounded-lg bg-muted p-3 text-sm">
+                <strong>Total: a confirmar com a EDM.</strong> Os preços e a disponibilidade dos itens precisam ser confirmados pela loja antes do pagamento. Não foi inventado nenhum valor.
+              </p>
+              {!checkoutStarted ? (
+                <Button className="w-full" variant="hero" onClick={() => setCheckoutStarted(true)}>Continuar para pagamento <ArrowUpRight /></Button>
+              ) : (
+                <form className="space-y-4" onSubmit={sendPaymentNotice}>
+                  <div className="space-y-2">
+                    <label htmlFor="buyer-name">Seu nome</label>
+                    <input id="buyer-name" className="w-full rounded-md border bg-background px-3 py-2" required value={buyerName} onChange={(e) => setBuyerName(e.target.value)} placeholder="Nome completo" />
+                  </div>
+                  <div className="space-y-2">
+                    <label htmlFor="buyer-phone">Seu WhatsApp</label>
+                    <input id="buyer-phone" className="w-full rounded-md border bg-background px-3 py-2" required type="tel" value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} placeholder="(11) 99999-9999" />
+                  </div>
+                  <div className="space-y-2 rounded-lg border p-4">
+                    <h3 className="font-semibold">Pagamento via Pix</h3>
+                    <p className="text-sm text-muted-foreground">Confirme o valor com a equipe antes de pagar. No aplicativo do banco, informe o valor combinado e use o código abaixo.</p>
+                    <textarea readOnly value={pixPayload} rows={4} className="w-full break-all rounded-md border bg-background p-2 text-xs" aria-label="Código Pix copia e cola" />
+                    <Button type="button" variant="glass" className="w-full" onClick={copyPixCode}><Copy /> {pixCopied ? "Código Pix copiado" : "Copiar código Pix"}</Button>
+                    <p className="text-xs text-muted-foreground">Recebedor indicado no Pix: MARCOS PAULO DE ALMEIDA. Confira o nome no aplicativo do banco antes de confirmar.</p>
+                  </div>
+                  {paymentRequested ? (
+                    <p role="status" className="rounded-lg border p-3 text-sm"><CheckCircle2 className="mr-2 inline" /> Aviso aberto no WhatsApp. O pedido fica aguardando a conferência manual do comprovante pela EDM.</p>
+                  ) : (
+                    <Button type="submit" variant="hero" className="w-full"><MessageCircle /> Já fiz o pagamento · enviar comprovante</Button>
+                  )}
+                  <p className="text-xs text-muted-foreground">O site não confirma pagamentos automaticamente. A equipe da EDM precisa conferir o comprovante antes de marcar como pago.</p>
+                </form>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={selected !== null}
         onOpenChange={(open) => {
