@@ -80,13 +80,7 @@ export function CartCheckout({ cart, open, onClose }: { cart: CartApi; open: boo
     onClose();
   }
 
-  if (step === "pix" && order) return <PixScreen order={order} onPaid={async () => {
-    const next = markCustomerPaid(order);
-    setOrder(next);
-    const updatedNotes = [order.buyer.notes, "Cliente informou pagamento Pix; aguardando conferência da equipe."].filter(Boolean).join(" | ");
-    const { error: updateError } = await supabase.from("website_orders").update({ notes: updatedNotes }).eq("id", order.id);
-    if (updateError) setError("Avise a equipe pelo WhatsApp para conferir seu comprovante.");
-  }} onClose={onClose} onFinish={finishOrder} />
+  if (step === "pix" && order) return <PixScreen order={order} onPaid={() => setOrder(markCustomerPaid(order))} onClose={onClose} onFinish={finishOrder} />;
 
   return (
     <div className="fixed inset-0 z-[90] flex justify-end bg-background/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={step === "cart" ? "Carrinho" : "Finalizar compra"} onClick={onClose}>
