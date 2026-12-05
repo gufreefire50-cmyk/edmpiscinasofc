@@ -639,7 +639,7 @@ function AdminPage() {
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-white/10 text-xs uppercase text-slate-500"><tr>{["Data","Cliente","WhatsApp","Itens","Total","Status"].map((label) => <th className="p-4" key={label}>{label}</th>)}</tr></thead>
               <tbody>{orders.map((order) => <tr key={order.id} className="border-b border-white/5">
-                <td className="p-4">{date(order.created_at)}</td><td className="p-4">{order.customer_name}</td><td className="p-4">{order.whatsapp}</td>
+                <td className="p-4">{date(order.created_at)}</td><td className="p-4"><div>{order.customer_name}</div>{order.notes && <small className="mt-1 block max-w-xs whitespace-normal text-slate-500">{order.notes}</small>}</td><td className="p-4">{order.whatsapp}</td>
                 <td className="p-4">{(order.items || []).map((item) => (item.quantity || 1) + "x " + (item.name || "Produto")).join(", ")}</td><td className="p-4">{money(Number(order.total))}</td>
                 <td className="p-4"><select value={order.status} onChange={(event) => void updateOrder(order,event.target.value)} className="rounded bg-[#071426] p-2"><option value="new">Novo</option><option value="contacted">Em contato</option><option value="completed">Concluído</option><option value="cancelled">Cancelado</option></select></td>
               </tr>)}{!orders.length && <tr><td colSpan={6} className="p-10 text-center text-slate-500">Ainda não há pedidos registrados.</td></tr>}</tbody>
