@@ -96,7 +96,7 @@ function AdminPage() {
       const normalized = email.trim().toLowerCase();
       if (!ALLOWED_EMAILS.includes(normalized)) throw new Error("Este e-mail não está autorizado.");
       if (mode === "recover") {
-        await api("/auth/v1/recover", { method: "POST", body: JSON.stringify({ email: normalized, redirect_to: window.location.origin + "/admin" }) });
+        await api("/auth/v1/recover?redirect_to=" + encodeURIComponent(window.location.origin + "/admin"), { method: "POST", body: JSON.stringify({ email: normalized }) });
         setMessage("Enviamos um link para redefinir a senha. Confira sua caixa de entrada e o spam.");
       } else if (session?.access_token && window.location.hash === "") {
         await api("/auth/v1/user", { method: "PUT", body: JSON.stringify({ password }) }, session.access_token);
