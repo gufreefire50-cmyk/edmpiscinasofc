@@ -20,7 +20,7 @@ function crc16(input: string) {
 /** Valida estrutura EMV Pix, identificador BR.GOV.BCB.PIX e CRC16. */
 export function isValidPixPayload(payload: string) {
   const value = payload.trim();
-  if (!value.startsWith("000201") || !/br\\.gov\\.bcb\\.pix/i.test(value)) return false;
+  if (!value.startsWith("000201") || !/br\.gov\.bcb\.pix/i.test(value)) return false;
   const crcField = value.match(/6304([0-9A-Fa-f]{4})$/);
   if (!crcField) return false;
   return crc16(value.slice(0, -4)) === crcField[1]!.toUpperCase();
