@@ -53,7 +53,9 @@ export const Route = createFileRoute("/admin")({ component: AdminPage });
 function AdminPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [userEmail, setUserEmail] = useState("");
-  const [loginMode, setLoginMode] = useState<"login" | "signup">("login");
+  const [loginMode, setLoginMode] = useState<"login" | "signup" | "recover">("login");
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
   const [email, setEmail] = useState(DEFAULT_ADMIN_EMAIL);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -93,7 +95,8 @@ function AdminPage() {
     // Use the auth listener as the single source of truth.
     // Running getSession() in parallel can race with SIGNED_IN and clear
     // the just-authenticated user. Never call signOut() from this callback.
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
       const current = session?.user;
       if (current && isEdmAdminEmail(current.email)) {
         setUserEmail(current.email);
@@ -113,6 +116,16 @@ function AdminPage() {
     setAuthMessage("");
     if (!isEdmAdminEmail(email.trim())) {
       setAuthError("Use um dos dois e-mails autorizados para acessar este painel.");
+      return;
+    }
+    if (loginMode === "recover") {
+      setBusy(true);
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: window.location.origin + "/admin",
+      });
+      setBusy(false);
+      if (error) setAuthError("Não foi possível enviar o link de recuperação. Confira o e-mail e tente novamente.");
+      else setAuthMessage("Enviamos um link de recuperação para esse e-mail. Confira também a caixa de spam.");
       return;
     }
     setBusy(true);
@@ -165,6 +178,28 @@ function AdminPage() {
       setAuthMessage("Cadastro enviado para " + email.trim().toLowerCase() + ". Abra a caixa de entrada desse endereço, confirme o e-mail e depois entre no painel.");
       setLoginMode("login");
     }
+  }
+
+  async function updateRecoveredPassword(event: FormEvent) {
+    event.preventDefault();
+    if (newPassword.length < 8) {
+      setAuthError("Use uma senha com pelo menos 8 caracteres.");
+      return;
+    }
+    setBusy(true);
+    setAuthError("");
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setBusy(false);
+    if (error) {
+      setAuthError("Não foi possível atualizar a senha. Solicite um novo link de recuperação.");
+      return;
+    }
+    setNewPassword("");
+    setRecoveryMode(false);
+    await supabase.auth.signOut();
+    setUserEmail("");
+    setAuthMessage("Senha atualizada. Agora entre com a nova senha.");
+    setLoginMode("login");
   }
 
   async function logout() {
@@ -477,24 +512,43 @@ function AdminPage() {
     return <main className="grid min-h-screen place-items-center bg-[#071426] text-white">Verificando acesso seguro...</main>;
   }
 
+  if (recoveryMode) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#071426] px-4 text-white">
+        <form onSubmit={updateRecoveredPassword} className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0d2038] p-8 shadow-2xl">
+          <p className="text-xs uppercase tracking-[.25em] text-sky-300">EDM Piscinas</p>
+          <h1 className="mt-2 text-2xl font-bold">Criar nova senha</h1>
+          <p className="mt-2 text-sm text-slate-400">Defina uma nova senha para acessar o painel administrativo.</p>
+          <label className="mb-2 mt-6 block text-sm text-slate-300">Nova senha</label>
+          <input type="password" required minLength={8} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mb-4 w-full rounded-lg bg-[#071426] p-3 text-sm text-white outline-none focus:ring-1 focus:ring-sky-400"/>
+          {authError && <p role="alert" className="mb-4 text-sm text-red-300">{authError}</p>}
+          <button disabled={busy} className="w-full rounded-lg bg-sky-500 p-3 font-bold text-white disabled:opacity-50">{busy ? "Atualizando..." : "Salvar nova senha"}</button>
+        </form>
+      </main>
+    );
+  }
+
   if (!isEdmAdminEmail(userEmail)) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#071426] px-4 text-white">
-        <form onSubmit={loginMode === "login" ? handleLogin : handleSignup} className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0d2038] p-8 shadow-2xl">
+        <form onSubmit={loginMode === "signup" ? handleSignup : handleLogin} className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0d2038] p-8 shadow-2xl">
           <div className="mb-7 text-center">
             <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-xl bg-sky-500/15 text-sky-300"><ShieldCheck size={28}/></div>
             <p className="text-xs uppercase tracking-[.25em] text-sky-300">EDM Piscinas</p>
             <h1 className="mt-2 text-2xl font-bold">Acesso administrativo</h1>
-            <p className="mt-2 text-sm text-slate-400">{loginMode === "login" ? "Entre com um dos dois e-mails autorizados para acessar a gestão." : "Crie o primeiro acesso do administrador."}</p>
+            <p className="mt-2 text-sm text-slate-400">{loginMode === "login" ? "Entre com um dos dois e-mails autorizados para acessar a gestão." : loginMode === "signup" ? "Crie o primeiro acesso do administrador." : "Receba um link para redefinir sua senha."}</p>
           </div>
           <label className="mb-2 block text-sm text-slate-300">E-mail autorizado</label>
           <input type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="mb-4 w-full rounded-lg bg-[#071426] p-3 text-sm text-white outline-none focus:ring-1 focus:ring-sky-400" />
-          <label className="mb-2 block text-sm text-slate-300">Senha</label>
-          <input type="password" required autoComplete={loginMode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} className="mb-4 w-full rounded-lg bg-[#071426] p-3 text-sm text-white outline-none focus:ring-1 focus:ring-sky-400" />
+          {loginMode !== "recover" && <>
+            <label className="mb-2 block text-sm text-slate-300">Senha</label>
+            <input type="password" required minLength={8} autoComplete={loginMode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} className="mb-4 w-full rounded-lg bg-[#071426] p-3 text-sm text-white outline-none focus:ring-1 focus:ring-sky-400" />
+          </>}
           {authError && <p role="alert" className="mb-4 text-sm text-red-300">{authError}</p>}
           {authMessage && <p role="status" className="mb-4 text-sm text-emerald-300">{authMessage}</p>}
-          <button disabled={busy} className="w-full rounded-lg bg-sky-500 p-3 font-bold text-white hover:bg-sky-400 disabled:opacity-50">{busy ? "Aguarde..." : loginMode === "login" ? "Entrar no painel" : "Criar primeiro acesso"}</button>
-          <button type="button" onClick={() => { setLoginMode(loginMode === "login" ? "signup" : "login"); setAuthError(""); setAuthMessage(""); }} className="mt-4 w-full text-sm text-sky-300 hover:text-white">{loginMode === "login" ? "Primeiro acesso? Criar conta do administrador" : "Já tem acesso? Voltar para entrar"}</button>
+          <button disabled={busy} className="w-full rounded-lg bg-sky-500 p-3 font-bold text-white hover:bg-sky-400 disabled:opacity-50">{busy ? "Aguarde..." : loginMode === "login" ? "Entrar no painel" : loginMode === "signup" ? "Criar primeiro acesso" : "Enviar link de recuperação"}</button>
+          <button type="button" onClick={() => { setLoginMode(loginMode === "recover" ? "login" : loginMode === "login" ? "signup" : "login"); setAuthError(""); setAuthMessage(""); }} className="mt-4 w-full text-sm text-sky-300 hover:text-white">{loginMode === "recover" ? "Voltar para entrar" : loginMode === "login" ? "Primeiro acesso? Criar conta do administrador" : "Já tem acesso? Voltar para entrar"}</button>
+          {loginMode === "login" && <button type="button" onClick={() => { setLoginMode("recover"); setAuthError(""); setAuthMessage(""); }} className="mt-3 w-full text-sm text-slate-400 hover:text-white">Esqueci minha senha</button>}
           <a href="/" className="mt-5 block text-center text-sm text-slate-400 hover:text-white">← Voltar ao site</a>
           <p className="mt-5 text-center text-xs leading-5 text-slate-500">Apenas os dois e-mails autorizados podem abrir o painel e consultar os dados.</p>
         </form>
