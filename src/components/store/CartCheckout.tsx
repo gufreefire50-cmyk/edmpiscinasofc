@@ -64,12 +64,26 @@ export function CartCheckout({ cart, open, onClose }: { cart: CartApi; open: boo
       })
       .select("id")
       .single();
-    if (orderError || !data?.id) {
-      setError("Não foi possível registrar seu pedido com segurança. Tente novamente ou fale com a EDM pelo WhatsApp.");
-      return;
-    }
-    setOrder({ id: data.id, buyer: { name, phone, notes }, lines: cart.lines, total: t, status: "Aguardando pagamento", createdAt: new Date().toISOString() });
+    // Se o banco estiver indisponível ou a tabela/RLS recusar o insert,
+    // não bloqueie a exibição do PIX. O pedido fica salvo neste aparelho e
+    // o cliente é direcionado a enviar os dados/comprovante pelo WhatsApp.
+    const savedInDatabase = !orderError && !!data?.id;
+    const orderId = savedInDatabase
+      ? data.id
+      : "LOCAL-" + Date.now().toString(36).toUpperCase();
+    const orderNotes = savedInDatabase
+      ? notes
+      : [notes, "ATENÇÃO: pedido não foi salvo automaticamente no sistema; cliente deve enviar os dados pelo WhatsApp."].filter(Boolean).join(" | ");
+    setOrder({
+      id: orderId,
+      buyer: { name, phone, notes: orderNotes },
+      lines: cart.lines,
+      total: t,
+      status: savedInDatabase ? "Aguardando pagamento" : "Aguardando confirmação manual",
+      createdAt: new Date().toISOString()
+    });
     cart.clear();
+    setError("");
     setStep("pix");
   }
 
