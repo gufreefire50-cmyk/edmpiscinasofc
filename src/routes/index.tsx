@@ -46,6 +46,10 @@ import s5 from "@/assets/servico-5.asset.json";
 import s6 from "@/assets/servico-6.asset.json";
 import s7 from "@/assets/servico-7.asset.json";
 import s8 from "@/assets/servico-8.asset.json";
+import { CartCheckout } from "@/components/store/CartCheckout";
+import { useCart } from "@/components/store/useCart";
+import { brl, itemCount, unitPrice } from "@/lib/cart";
+import { ShoppingCart } from "lucide-react";
 import lighting from "@/assets/iluminacao.asset.json";
 import automation from "@/assets/automacao.asset.json";
 import restoration from "@/assets/restauracao.asset.json";
@@ -138,7 +142,7 @@ const services = [
     icon: Sparkles,
   },
 ];
-type StoreProduct = { id:string; name:string; description:string; category:string; price:number; promoPrice:number|null; stock:number; active:boolean; image:string };
+type StoreProduct = { id:string; name:string; description:string; category:string; price:number|null; promoPrice:number|null; stock:number; active:boolean; image:string };
 const gallery = [
   {
     url: original.url,
@@ -201,6 +205,9 @@ function Index() {
     null,
   );
   const [sent, setSent] = useState(false);
+  const cart = useCart();
+  const [cartOpen, setCartOpen] = useState(false);
+  const cartCount = itemCount(cart.lines);
   const [storeProducts, setStoreProducts] = useState<StoreProduct[]>([]);
   useEffect(() => {
     let active = true;
@@ -220,7 +227,7 @@ function Index() {
         name: item.name,
         description: item.description || "",
         category: item.categories?.name || "Geral",
-        price: Number(item.price),
+        price: item.price == null ? null : Number(item.price),
         promoPrice: item.promo_price == null ? null : Number(item.promo_price),
         stock: Number(item.stock),
         active: item.active,
@@ -292,6 +299,10 @@ function Index() {
               <ArrowUpRight />
             </a>
           </Button>
+          <Button variant="glass" size="icon" className="relative" aria-label={`Abrir carrinho, ${cartCount} itens`} onClick={() => setCartOpen(true)}>
+            <ShoppingCart />
+            {cartCount > 0 && <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">{cartCount}</span>}
+          </Button>
           <Button
             variant="glass"
             size="icon"
@@ -313,6 +324,7 @@ function Index() {
           </nav>
         )}
       </header>
+      <CartCheckout cart={cart} open={cartOpen} onClose={() => setCartOpen(false)} />
       <main>
         <section id="inicio" className="hero">
           <img
@@ -504,7 +516,7 @@ function Index() {
               title="TUDO PARA SUA PISCINA EM UM SÓ LUGAR."
               text="Produtos, equipamentos e orientação técnica para cuidar da sua piscina."
             />
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/10 bg-white/5 p-5"><div><strong className="block text-sm">Catálogo da loja</strong><span className="mt-1 block text-xs text-slate-400">Consulte produtos, monte seu carrinho e solicite para retirar na loja.</span></div><a href="/catalogo" className="inline-flex items-center gap-2 rounded-md bg-sky-500 px-5 py-3 text-xs font-extrabold uppercase tracking-wide text-white transition hover:bg-sky-400">Acessar catálogo <span aria-hidden="true">↗</span></a></div>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/10 bg-white/5 p-5"><div><strong className="block text-sm">Catálogo da loja</strong><span className="mt-1 block text-xs text-slate-400">Adicione produtos ao carrinho e pague por PIX. Frete não incluído.</span></div><a href="/catalogo" className="inline-flex items-center gap-2 rounded-md bg-sky-500 px-5 py-3 text-xs font-extrabold uppercase tracking-wide text-white transition hover:bg-sky-400">Acessar catálogo <span aria-hidden="true">↗</span></a><Button variant="glass" onClick={() => setCartOpen(true)}><ShoppingCart /> Carrinho ({cartCount})</Button></div>
             <div className="categories" aria-label="Categorias de produtos">
               {productCategories.map((item) => (
                 <Button
@@ -521,15 +533,15 @@ function Index() {
             {products.length > 0 ? (
               <div className="products-grid">
                 {products.map((item) => (
-                  <article className="product-card" key={item.name}>
+                  <article className="product-card" key={item.id}>
                     {item.image ? <img src={item.image} alt={item.name} loading="lazy" /> : <div className="service-image grid place-items-center bg-white/5 text-slate-400">EDM Piscinas</div>}
                     <div className="product-content">
                       <small>{item.category}</small>
                       <h3>{item.name}</h3>
                       <p>{item.description}</p>
-                      <p className="mt-3 font-semibold text-sky-300">{item.promoPrice ? `R$ ${item.promoPrice.toFixed(2).replace(".", ",")}` : `R$ ${item.price.toFixed(2).replace(".", ",")}`} <span className="text-xs font-normal text-slate-400">· {item.stock > 0 ? `${item.stock} disponíveis` : "Indisponível"}</span></p>
-                      <Button variant="glass" asChild className="action">
-                        <a href="/catalogo">Ver no catálogo <ArrowUpRight /></a>
+                      <p className="mt-3 font-semibold text-sky-300">{(() => { const u = unitPrice(item); return u === null ? <span className="text-destructive">Preço a configurar</span> : brl(u); })()} <span className="text-xs font-normal text-slate-400">· {item.stock > 0 ? `${item.stock} disponíveis` : "Indisponível"}</span></p>
+                      <Button variant="hero" className="action" disabled={item.stock <= 0} onClick={() => { cart.add(item); setCartOpen(true); }} aria-label={`Adicionar ${item.name} ao carrinho`}>
+                        <ShoppingCart /> {item.stock > 0 ? "Adicionar ao carrinho" : "Indisponível"}
                       </Button>
                     </div>
                   </article>
